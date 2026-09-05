@@ -344,6 +344,7 @@ def parametric_completeness():
     for K, L, gain in ((1.0, 1.0, 1.0), (1.1, 1.1, 1.0), (1.3, 1.3, 1.0),
                        (1.1, 1.1, 20.0)):
         eqs, rep = complete_enumeration(K, L, demand_gain=gain, io_lo=0.0)
+        assert rep["monotone_f"], f"f not monotone on the grid at K={K}, L={L}"
         njump = len([j for j in rep["jumps"] if "D_break" in j])
         print(f"  K={K} L={L} gain={gain:>4}: {len(eqs)} equilibri"
               f"{'um' if len(eqs) == 1 else 'a'}, {rep['n_pieces']} pieces, "
@@ -400,11 +401,13 @@ def parametric_completeness():
     for g in REF:
         eqs, rep = complete_enumeration(g["K"], g["L"], shared=shared,
                                         io_lo=0.0, coldstart_check=4)
+        assert rep["monotone_f"], \
+            f"f not monotone on the grid at K={g['K']}, L={g['L']}"
         n_unique += (len(eqs) == 1)
         worst_cold = max(worst_cold, rep["coldstart_max_dev"])
         tot_cge += rep["cge_solves"]
         tot_lp += rep["lp_solves"]
-        tot_cuts += rep["breakpoint_cuts"] or 0
+        tot_cuts += rep["breakpoint_cuts"]
     print(f"  cases with exactly one equilibrium in [0, 1.5]: "
           f"{n_unique}/49")
     print(f"  worst cold-start deviation of the tracked CGE branch: "
@@ -473,6 +476,71 @@ def distance_to_multiplicity():
         "overstatement should shrink monotonically as the floor shrinks"
     assert 0.0105 < over[1e-4] < 0.0130, \
         f"overstatement at floor 1e-4 = {over[1e-4]:.4f} outside expected band"
+
+    # (b'') corner route across the grid: kappa* where f(0) < 0, the count just above it classifying the birth
+    print("corner birth across the 49 cases (shared breakpoint; counts at "
+          "0.999 and 1.001 kappa* from io=0):")
+    births = []
+    for g in REF:
+        d0, _ = LinkedEquilibrium(g["K"], g["L"]).f(0.0)
+        if d0 >= 0.0:
+            continue
+        kap, _, _, _, _ = corner_birth_gain(g["K"], g["L"])
+        below, _ = complete_enumeration(g["K"], g["L"],
+                                        demand_gain=0.999 * kap, io_lo=0.0)
+        above, _ = complete_enumeration(g["K"], g["L"],
+                                        demand_gain=1.001 * kap, io_lo=0.0)
+        assert len(below) == 1 and len(above) in (1, 3), \
+            f"counts {len(below)}, {len(above)} about kappa* at " \
+            f"K={g['K']}, L={g['L']}"
+        if len(above) == 1:
+            assert below[0]["stable"], \
+                f"absorbed incumbent not attracting at K={g['K']}, L={g['L']}"
+        births.append(dict(K=g["K"], L=g["L"], kappa=kap,
+                           onset=(len(above) == 3)))
+        print(f"  K={g['K']:<5} L={g['L']:<5} f(0)={d0:+.5f}  "
+              f"kappa*={kap:8.4f}  n(1.001 kappa*)={len(above)}  "
+              f"incumbent at 0.999 kappa*: io={below[0]['io_ge']:.5f}")
+    onset = [b for b in births if b["onset"]]
+    absorb = sorted((b for b in births if not b["onset"]),
+                    key=lambda b: b["kappa"])
+    kmin_onset = min(b["kappa"] for b in onset)
+    print(f"  kappa* defined at {len(births)}/49 cases (f(0) < 0), in "
+          f"[{min(b['kappa'] for b in births):.4f}, "
+          f"{max(b['kappa'] for b in births):.4f}]")
+    print(f"  corner birth is the onset of multiplicity at {len(onset)}, "
+          f"absorbs the incumbent at {len(absorb)}; smallest onset kappa* "
+          f"= {kmin_onset:.4f}")
+    assert len(births) == 19, \
+        f"corner route fires at {len(births)}/49, paper says 19"
+    assert len(onset) == 16 and all(b["kappa"] < kmin_onset for b in absorb), \
+        f"onset/absorption split {len(onset)}/{len(absorb)}, paper says 16/3"
+    assert abs(kmin_onset - 1.6900) < 1e-3 \
+        and abs(min(b["kappa"] for b in births) - 1.1500) < 1e-3 \
+        and abs(max(b["kappa"] for b in births) - 25.92) < 1e-2, \
+        "corner-birth gains moved from the paper values"
+    # fold gain after absorption, by the count bisection
+    for b in absorb:
+        lo, hi, n = critical_demand_gain(b["K"], b["L"])
+        b["loss"] = 0.5 * (lo + hi)
+        n_hi = len(complete_enumeration(b["K"], b["L"], demand_gain=hi,
+                                        io_lo=0.0)[0])
+        print(f"  K={b['K']:<5} L={b['L']:<5} kappa*={b['kappa']:.4f}: "
+              f"uniqueness lost in ({lo:.4f}, {hi:.4f}]  ({n} enumerations; "
+              f"{n_hi} equilibria at the upper end)")
+        assert hi - lo <= 0.01 and lo > kmin_onset and n_hi == 3, \
+            f"absorption case K={b['K']}, L={b['L']}: fold bracket " \
+            f"({lo:.4f}, {hi:.4f}], {n_hi} equilibria at the upper end"
+    assert [round(b["loss"], 1) for b in absorb] == [3.5, 2.8, 2.5], \
+        f"fold gains {[b['loss'] for b in absorb]} != paper (3.5, 2.8, 2.5)"
+    # grid probe just below the smallest onset gain
+    probe = 0.999 * kmin_onset
+    n_multi = sum(len(complete_enumeration(g["K"], g["L"], demand_gain=probe,
+                                           io_lo=0.0)[0]) != 1 for g in REF)
+    print(f"  cases with more than one equilibrium at gain {probe:.4f}: "
+          f"{n_multi}/49")
+    assert n_multi == 0, \
+        f"{n_multi} cases lose uniqueness below gain {kmin_onset:.4f}"
 
     # (b) contraction margin |phi'| at the 49 published equilibria
     slopes = []
@@ -610,6 +678,7 @@ def regenerate_figures():
         return
     sys.path.insert(0, os.path.join(HERE, "figures"))
     import make_figures as mf
+    mf.fig_flow()
     mf.fig_map()
     mf.fig_pieces()
     mf.fig_work_and_paths()

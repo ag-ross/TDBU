@@ -35,10 +35,9 @@ python3 figures/make_figures.py  # regenerates ../paper/figures/*.pdf|png
 | `tdbu/robust.py` | safeguarded scalar solver, certificates, equilibrium enumeration |
 | `tdbu/parametric.py` | exact basis-validity intervals, complete enumeration, shared-pieces grid solver, critical-gain bracketing |
 | `run_validation.py` | the full check suite |
-| `figures/make_figures.py` | regenerates the paper's figures into `../paper/figures/` |
+| `figures/make_figures.py` | regenerates `fig_flow`, `fig_map`, `fig_pieces` and `fig_work_paths` into `../paper/figures/` |
 | `figures/figure_style.py` | shared matplotlib style constants and helpers |
 | `gams_reference.json` | 49 reference equilibria extracted from `BendersLink.lst` |
-| `../archive/gams/robust_link.gms` | self-contained GAMS template of the scheme (untested: no GAMS licence here) |
 
 ## Notes for exact replication
 
