@@ -8,6 +8,7 @@ import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.patches import FancyBboxPatch, Polygon
 
 HERE = os.path.dirname(os.path.abspath(__file__))   # workings/figures/
 PYDIR = os.path.dirname(HERE)                        # workings/
@@ -23,9 +24,10 @@ from tdbu.coordination import run_shock_grid  # noqa: E402
 from tdbu.integrated import solve_grid_integrated  # noqa: E402
 
 from figure_style import (  # noqa: E402
-    apply_rcparams, style_ax, panel_label, set_layout,
+    apply_rcparams, style_ax, panel_label, set_layout, set_canvas,
     LINE_WIDTH_DATA, SPINE_LINEWIDTH, MARKER_SIZE, MARKER_SIZE_INSET,
-    MARKER_EDGEWIDTH, LINE_ALPHA, DPI_PNG, FONT_SIZE_TICK, MAR_L, MAR_R, GAP_W,
+    MARKER_EDGEWIDTH, LINE_ALPHA, DPI_PNG, FONT_SIZE_BODY, FONT_SIZE_TICK,
+    MAR_L, MAR_R, GAP_W,
 )
 
 apply_rcparams()
@@ -71,6 +73,107 @@ def _marker_kw(color, filled=False, size=None):
     return dict(markersize=ms, markeredgewidth=MARKER_EDGEWIDTH,
                 markerfacecolor=(color if filled else "none"),
                 markeredgecolor=color, alpha=LINE_ALPHA)
+
+
+FLOW_BOX_H = 0.27     # two text lines at FONT_SIZE_BODY with padding
+FLOW_GREY = "0.92"
+FLOW_HEAD = "0.80"
+FLOW_INK = (0, 0, 0, LINE_ALPHA)
+FLOW_ARROW = dict(arrowstyle="-|>,head_length=0.5,head_width=0.25",
+                  lw=LINE_WIDTH_DATA, edgecolor=FLOW_INK, facecolor=FLOW_HEAD,
+                  mutation_scale=10, shrinkA=0, shrinkB=0)
+
+
+def _flow_box(ax, xc, yc, w, h, text, shape="rect"):
+    if shape == "diamond":
+        patch = Polygon([(xc - w / 2, yc), (xc, yc + h / 2),
+                         (xc + w / 2, yc), (xc, yc - h / 2)], closed=True)
+    else:
+        style = ("round,pad=0,rounding_size=0.08" if shape == "round"
+                 else "square,pad=0")
+        patch = FancyBboxPatch((xc - w / 2, yc - h / 2), w, h, boxstyle=style)
+    patch.set(facecolor="white", edgecolor=FLOW_INK, linewidth=LINE_WIDTH_DATA)
+    ax.add_patch(patch)
+    ax.text(xc, yc, text, ha="center", va="center",
+            fontsize=FONT_SIZE_BODY, linespacing=1.15)
+
+
+def _flow_arrow(ax, p, q, label=None, dx=0.04, dy=0.0):
+    ax.annotate("", xy=q, xytext=p, arrowprops=FLOW_ARROW)
+    if label:
+        ax.text((p[0] + q[0]) / 2 + dx, (p[1] + q[1]) / 2 + dy, label,
+                fontsize=FONT_SIZE_TICK, ha="left" if dx else "center",
+                va="bottom" if dy else "center")
+
+
+def fig_flow():
+    W = SINGLE_PANEL_W
+    m = MAR_R             # ink to the canvas edge, as the data figures' axes
+    gap, bh = 0.10, FLOW_BOX_H
+    lane = (W - 2 * m - gap) / 2
+    bw = lane - 0.08
+    xl = m + lane / 2
+    xr = xl + lane + gap
+    off = 0.40            # down and return arrows flank the column headings
+    tb, dh, g = 0.16, 0.50, 0.13
+    ph = tb + bh + 0.14   # title band above the two boxes
+    sh = 2 * bh + 0.08    # the two outcome terminals stacked beside the diamond
+    rows = [("panel", ph), ("cols", 0.24), ("row1", bh), (None, g),
+            ("row2", bh), (None, g), ("cert", bh), (None, g), ("dec", sh)]
+    y, top, bot = 0.05, {}, {}
+    for name, h in rows:
+        if name:
+            top[name], bot[name] = y, y + h
+        y += h
+    H = y + 0.05
+
+    def yc(name):
+        return H - (top[name] + bot[name]) / 2
+
+    fig = plt.figure()
+    ax = set_canvas(fig, W, H)
+    ax.add_patch(FancyBboxPatch((m, H - bot["panel"]), W - 2 * m, ph,
+                                boxstyle="square,pad=0", facecolor=FLOW_GREY,
+                                edgecolor="black", linewidth=SPINE_LINEWIDTH))
+    ax.text(W / 2, H - top["panel"] - tb / 2, "one round of the accelerated alternation (PvBT)",
+            fontsize=FONT_SIZE_BODY, ha="center", va="center")
+    yp = yc("panel") - tb / 2
+    _flow_box(ax, xl, yp, bw, bh, "solve the CGE at $\\iota$\n$D = f(\\iota)$")
+    _flow_box(ax, xr, yp, bw, bh, "predict, else solve LP\n$\\iota' = g(D)$")
+    _flow_arrow(ax, (xl + bw / 2, yp), (xr - bw / 2, yp))
+    for x, head in ((xl, "scalar solver"), (xr, "enumeration")):
+        ax.text(x, yc("cols"), head, fontsize=FONT_SIZE_BODY,
+                ha="center", va="center")
+        _flow_arrow(ax, (x - off, H - bot["panel"]), (x - off, H - top["row1"]))
+    _flow_arrow(ax, (xr + off, H - top["row1"]), (xr + off, H - bot["panel"]))
+    _flow_box(ax, xl, yc("row1"), bw, bh, "bracket a sign change\nof $h$ from $\\iota_0$")
+    _flow_box(ax, xr, yc("row1"), bw, bh,
+              "interval per basis,\nclosed-form pieces of $g$")
+    _flow_box(ax, xl, yc("row2"), bw, bh, "Brent, or safeguarded\nNewton with exact $h'$")
+    _flow_box(ax, xr, yc("row2"), bw, bh, "scan piece by piece,\npolish sign changes")
+    _flow_box(ax, W / 2, yc("cert"), W - 2 * m - 0.16, bh,
+              "certify: prediction-free residual $\\Psi$,\n"
+              "Newton-Kantorovich bounds $\\beta$, $\\eta$, $L$")
+    _flow_box(ax, xl, yc("dec"), bw, dh,
+              "$2\\beta L\\eta \\leq 1$ and ball\nin the interval?", shape="diamond")
+    tw = 1.1
+    y_yes, y_no = yc("dec") + (sh - bh) / 2, yc("dec") - (sh - bh) / 2
+    _flow_box(ax, xr, y_yes, tw, bh,
+              "certificate ($r_-$, $r_+$),\nstability from $|\\varphi'|$", shape="round")
+    _flow_box(ax, xr, y_no, tw, bh, "explicit failure\nreport", shape="round")
+    for x in (xl, xr):
+        _flow_arrow(ax, (x, H - bot["row1"]), (x, H - top["row2"]))
+        _flow_arrow(ax, (x, H - bot["row2"]), (x, H - top["cert"]))
+    _flow_arrow(ax, (xl, H - bot["cert"]), (xl, H - top["dec"] - (sh - dh) / 2))
+    xv, xj = xl + bw / 2, xl + bw / 2 + 0.14
+    for y_t, lab in ((y_yes, "yes"), (y_no, "no")):
+        ax.plot([xv, xj, xj], [yc("dec"), yc("dec"), y_t], color=FLOW_INK,
+                lw=LINE_WIDTH_DATA, solid_joinstyle="miter")
+        _flow_arrow(ax, (xj, y_t), (xr - tw / 2, y_t), lab, dx=0.0, dy=0.03)
+    fig.savefig(os.path.join(FIG, "fig_flow.pdf"))
+    fig.savefig(os.path.join(FIG, "fig_flow.png"), dpi=DPI_PNG)
+    plt.close(fig)
+    log("fig_flow.pdf written")
 
 
 def fig_map():
@@ -265,6 +368,7 @@ def fig_work_and_paths():
 
 
 if __name__ == "__main__":
+    fig_flow()
     fig_map()
     fig_pieces()
     fig_work_and_paths()

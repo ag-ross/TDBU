@@ -87,3 +87,13 @@ def set_layout(fig: plt.Figure, nrows: int, ncols: int, w_in: float) -> None:
         hspace = (GAP_H / AX_H_IN) if nrows > 1 else 0,
         wspace = (GAP_W / ax_w)    if ncols > 1 else 0,
     )
+
+
+def set_canvas(fig: plt.Figure, w_in: float, h_in: float) -> plt.Axes:
+    """Full-bleed axes in inch coordinates for diagrams without data axes."""
+    fig.set_size_inches(w_in, h_in)
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set_xlim(0, w_in)
+    ax.set_ylim(0, h_in)
+    ax.set_axis_off()
+    return ax
