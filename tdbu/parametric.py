@@ -156,9 +156,9 @@ def complete_enumeration(k_shock, l_shock, demand_gain=1.0,
         p = piece_at(d)
         return _io_of(p, d) - io
 
-    def Hp(io):
+    def Hp(io, inward=0.0):
         d, sol = model.f(float(io))
-        p = piece_at(d)
+        p = piece_at(d + inward)
         return _dio_dd(p, d) * model.f_prime(sol) - 1.0
 
     class _M:                                  # adapter for _brent
@@ -222,8 +222,9 @@ def complete_enumeration(k_shock, l_shock, demand_gain=1.0,
         if np.sign(ha) != np.sign(hb):
             polish(a, ha, b, hb)
             return
-        # paired roots inside the cell: look for an interior extremum
-        pa, pb = Hp(a), Hp(b)
+        # interior extremum (paired roots); slope from the cell's own piece, not a cut's neighbour
+        s_f = np.sign(fps[0]) if monotone_f else 0.0
+        pa, pb = Hp(a, 1e-9 * s_f), Hp(b, -1e-9 * s_f)
         if np.sign(pa) == np.sign(pb):
             return
         io_e = _brent(type("_D", (), {"h": staticmethod(
